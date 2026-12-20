@@ -640,55 +640,32 @@ Docs: https://github.com/dbohdan/recur
 const shortFlagHelp = 'h'
 const shortFlagVersion = 'V'
 
-// shortOptionTakesValue lists every short option of recur.
-// The value is false if the option is boolean.
-var shortOptionTakesValue = map[rune]bool{
-	'a': true,
-	'b': true,
-	'c': true,
-	'C': true,
-	'd': true,
-	'E': false,
-	'f': false,
-	'F': false,
-	'h': false,
-	'I': false,
-	'j': true,
-	'm': true,
-	'O': false,
-	'R': true,
-	'r': true,
-	's': true,
-	'T': false,
-	't': true,
-	'u': false,
-	'V': false,
-	'v': false,
+// shortOptionTakesValue reports whether the short option letter takes a value and whether it exists at all.
+func shortOptionTakesValue(letter rune) (bool, bool) {
+	switch letter {
+	case 'a', 'b', 'c', 'C', 'd', 'j', 'm', 'R', 'r', 's', 't':
+		return true, true
+
+	case 'E', 'f', 'F', 'h', 'I', 'O', 'T', 'u', 'V', 'v':
+		return false, true
+	}
+
+	return false, false
 }
 
-// longOptionTakesValue lists every long option of recur with the same meaning as shortOptionTakesValue.
-var longOptionTakesValue = map[string]bool{
-	"--attempts":       true,
-	"--backoff":        true,
-	"--condition":      true,
-	"--condition-file": true,
-	"--date-time":      false,
-	"--delay":          true,
-	"--fib":            false,
-	"--forever":        false,
-	"--help":           false,
-	"--hold-stderr":    false,
-	"--hold-stdout":    false,
-	"--jitter":         true,
-	"--max-delay":      true,
-	"--replay-stdin":   false,
-	"--report":         true,
-	"--reset":          true,
-	"--seed":           true,
-	"--timeout":        true,
-	"--unlimited":      false,
-	"--verbose":        false,
-	"--version":        false,
+// longOptionTakesValue reports whether the long option takes a value and whether it exists at all.
+func longOptionTakesValue(arg string) (bool, bool) {
+	switch arg {
+	case "--attempts", "--backoff", "--condition", "--condition-file", "--delay",
+		"--jitter", "--max-delay", "--report", "--reset", "--seed", "--timeout":
+		return true, true
+
+	case "--date-time", "--fib", "--forever", "--help", "--hold-stderr", "--hold-stdout",
+		"--replay-stdin", "--unlimited", "--verbose", "--version":
+		return false, true
+	}
+
+	return false, false
 }
 
 // isOptionEnd reports whether arg ends recur's options.
@@ -707,17 +684,20 @@ func clusterLetters(arg string) (string, bool) {
 	return letters, true
 }
 
+// shortOptionLen is the length in runes of a standalone short option ("-u").
+const shortOptionLen = 2
+
 // optionTakesValue reports whether arg is an option whose value is the next argument.
 // arg can be a short option that takes a value on its own ("-a 5") or at the end of a well-formed cluster ("-ua 5") or a long option that takes a value ("--delay 1s").
 // A malformed cluster ("-a5", "-1s") takes no value: the argument after it is still scanned as an option.
 func optionTakesValue(arg string) bool {
-	if takesValue, known := longOptionTakesValue[arg]; known {
+	if takesValue, known := longOptionTakesValue(arg); known {
 		return takesValue
 	}
 
 	letters, isCluster := clusterLetters(arg)
 	if !isCluster {
-		if len(arg) != 2 {
+		if len([]rune(arg)) != shortOptionLen {
 			return false
 		}
 
@@ -726,7 +706,7 @@ func optionTakesValue(arg string) bool {
 
 	runes := []rune(letters)
 	for idx, letter := range runes {
-		takesValue, known := shortOptionTakesValue[letter]
+		takesValue, known := shortOptionTakesValue(letter)
 		if !known {
 			return false
 		}
@@ -736,7 +716,7 @@ func optionTakesValue(arg string) bool {
 		}
 	}
 
-	takesValue, known := shortOptionTakesValue[runes[len(runes)-1]]
+	takesValue, known := shortOptionTakesValue(runes[len(runes)-1])
 
 	return known && takesValue
 }
@@ -774,7 +754,7 @@ func expandShortFlags(args []string) ([]string, error) {
 		last := len(runes) - 1
 
 		for idx, letter := range runes {
-			takesValue, known := shortOptionTakesValue[letter]
+			takesValue, known := shortOptionTakesValue(letter)
 			if !known {
 				return nil, fmt.Errorf("unknown option: %s", arg)
 			}
@@ -797,7 +777,7 @@ func expandShortFlags(args []string) ([]string, error) {
 		}
 
 		// If a cluster ends in an option that takes a value, the cluster takes the next argument.
-		if shortOptionTakesValue[runes[last]] && i+1 < len(args) {
+		if takesValue, _ := shortOptionTakesValue(runes[last]); takesValue && i+1 < len(args) {
 			i++
 			out = append(out, args[i])
 		}
@@ -810,7 +790,7 @@ func expandShortFlags(args []string) ([]string, error) {
 // Either short-circuits all other usage errors.
 //
 // The scan skips the values of options that take them, so "-c -h" is processed correctly.
-func findHelpOrVersion(args []string) (help bool, version bool) {
+func findHelpOrVersion(args []string) (bool, bool) {
 	skipNext := false
 
 	for _, arg := range args {
@@ -836,7 +816,7 @@ func findHelpOrVersion(args []string) (help bool, version bool) {
 		if !isCluster {
 			letters = ""
 
-			if len([]rune(arg)) == 2 {
+			if len([]rune(arg)) == shortOptionLen {
 				letters = arg[1:]
 			}
 		}

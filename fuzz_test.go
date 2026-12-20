@@ -67,7 +67,7 @@ func modelOptions(args []string) model {
 		if strings.HasPrefix(letters, "-") {
 			// Long option.
 			// The implementation leaves them for the main option loop to report, so the walk continues past them.
-			takesValue, known := longOptionTakesValue[arg]
+			takesValue, known := longOptionTakesValue(arg)
 			if !known {
 				m.badLong = append(m.badLong, i)
 
@@ -98,7 +98,8 @@ func modelOptions(args []string) model {
 
 		if len(runes) == 1 {
 			// A single short option, either known or not.
-			if _, known := shortOptionTakesValue[runes[0]]; !known {
+			takesValue, known := shortOptionTakesValue(runes[0])
+			if !known {
 				m.badLong = append(m.badLong, i)
 
 				continue
@@ -106,7 +107,7 @@ func modelOptions(args []string) model {
 
 			m.options = append(m.options, i)
 
-			if shortOptionTakesValue[runes[0]] && i+1 < len(args) {
+			if takesValue && i+1 < len(args) {
 				m.values[i] = i + 1
 				i++
 			}
@@ -117,7 +118,7 @@ func modelOptions(args []string) model {
 		bad := false
 
 		for idx, letter := range runes {
-			takesValue, known := shortOptionTakesValue[letter]
+			takesValue, known := shortOptionTakesValue(letter)
 			if !known || (takesValue && idx != len(runes)-1) {
 				m.badShort = append(m.badShort, i)
 				bad = true
@@ -132,7 +133,7 @@ func modelOptions(args []string) model {
 
 		m.options = append(m.options, i)
 
-		if shortOptionTakesValue[runes[len(runes)-1]] {
+		if takesValue, _ := shortOptionTakesValue(runes[len(runes)-1]); takesValue {
 			if i+1 >= len(args) {
 				return m
 			}
