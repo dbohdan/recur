@@ -760,14 +760,8 @@ func expandShortFlags(args []string) ([]string, error) {
 			}
 
 			if takesValue && idx != last {
-				// Suggest the cluster up to and including the option that takes a value, with the value separated by a space.
-				hint := "-" + string(letter) + " <value>"
-				if idx > 0 {
-					hint = "-" + string(runes[:idx+1]) + " <value>"
-				}
-
 				return nil, fmt.Errorf(
-					"can't parse option %s: -%c takes a value, use %q", arg, letter, hint,
+					"invalid option: -%c in %s takes a value; make -%[1]c the last or use '-%[1]c <value>'", letter, arg,
 				)
 			}
 		}

@@ -145,8 +145,8 @@ func TestCombinedShortFlags(t *testing.T) {
 	t.Run("glued value in cluster", func(t *testing.T) {
 		_, stderr, err := runCommand("-uvd1s", commandHello)
 
-		if matched, _ := regexp.MatchString(`can't parse option -uvd1s: -d takes a value, use "-uvd <value>"`, stderr); !matched {
-			t.Errorf("Expected 'can't parse option' in stderr, got %q", stderr)
+		if matched, _ := regexp.MatchString("invalid option: -d in -uvd1s takes a value", stderr); !matched {
+			t.Errorf("Expected 'invalid option' in stderr, got %q", stderr)
 		}
 
 		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
@@ -157,8 +157,8 @@ func TestCombinedShortFlags(t *testing.T) {
 	t.Run("glued value after single option", func(t *testing.T) {
 		_, stderr, err := runCommand("-a5", commandHello)
 
-		if matched, _ := regexp.MatchString(`can't parse option -a5: -a takes a value, use "-a <value>"`, stderr); !matched {
-			t.Errorf("Expected 'can't parse option' in stderr, got %q", stderr)
+		if matched, _ := regexp.MatchString("invalid option: -a in -a5 takes a value", stderr); !matched {
+			t.Errorf("Expected 'invalid option' in stderr, got %q", stderr)
 		}
 
 		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
