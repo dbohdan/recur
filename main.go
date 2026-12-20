@@ -802,7 +802,7 @@ func expandShortFlags(args []string) ([]string, error) {
 
 		case optionValueNotLast:
 			return nil, fmt.Errorf(
-				"invalid option: -%c in %s takes a value; make -%[1]c the last or use '-%[1]c <value>'", opt.problemLetter, arg,
+				"invalid option: -%c in %s takes a value; make -%[1]c the last in its cluster or split it out", opt.problemLetter, arg,
 			)
 
 		case optionOK:
