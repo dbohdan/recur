@@ -26,7 +26,7 @@ enable = [
     "errname",
     "errorlint",
     "exhaustive",
-    "exhaustruct",
+    "exhaustruct_v5",
     "exptostd",
     "fatcontext",
     # "forbidigo",
@@ -127,6 +127,9 @@ linters = [
 
 [linters.settings.exhaustive]
 default-signifies-exhaustive = true
+
+[linters.settings.exhaustruct_v5]
+optional-patterns = '.*starlark\.Thread$'
 
 [linters.settings.ireturn]
 allow = [
