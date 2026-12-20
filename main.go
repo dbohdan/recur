@@ -673,12 +673,15 @@ func isOptionEnd(arg string) bool {
 	return arg == "--" || !strings.HasPrefix(arg, "-")
 }
 
-// clusterLetters returns the letters of a combined short-option cluster ("-uv" to "uv") and whether arg is a cluster.
+// optionLetters returns the letters of a combined short-option cluster or a short option (maps "-uv" to "uv" and "-u" to "u") and whether arg is a cluster.
 // Single short options ("-u"), long options ("--unlimited"), and bare "-" are not clusters.
-func clusterLetters(arg string) (string, bool) {
+func optionLetters(arg string) (string, bool) {
 	letters, hasDash := strings.CutPrefix(arg, "-")
-	if !hasDash || strings.HasPrefix(letters, "-") || len([]rune(letters)) < 2 {
+	if !hasDash || strings.HasPrefix(letters, "-") {
 		return "", false
+	}
+	if len([]rune(letters)) < 2 {
+		return letters, false
 	}
 
 	return letters, true
@@ -695,14 +698,8 @@ func optionTakesValue(arg string) bool {
 		return takesValue
 	}
 
-	letters, isCluster := clusterLetters(arg)
-	if !isCluster {
-		if len([]rune(arg)) != shortOptionLen {
-			return false
-		}
-
-		letters = arg[1:]
-	}
+	letters, _ := optionLetters(arg)
+	if letters == "" { return false }
 
 	runes := []rune(letters)
 	for idx, letter := range runes {
@@ -738,7 +735,7 @@ func expandShortFlags(args []string) ([]string, error) {
 			return append(out, args[i:]...), nil
 		}
 
-		letters, isCluster := clusterLetters(arg)
+		letters, isCluster := optionLetters(arg)
 		if !isCluster {
 			out = append(out, arg)
 
@@ -806,14 +803,8 @@ func findHelpOrVersion(args []string) (bool, bool) {
 			return false, true
 		}
 
-		letters, isCluster := clusterLetters(arg)
-		if !isCluster {
-			letters = ""
-
-			if len([]rune(arg)) == shortOptionLen {
-				letters = arg[1:]
-			}
-		}
+		letters, _ := optionLetters(arg)
+		if letters == "" { continue }
 
 		for _, letter := range letters {
 			switch letter {
