@@ -673,49 +673,108 @@ func isOptionEnd(arg string) bool {
 	return arg == "--" || !strings.HasPrefix(arg, "-")
 }
 
-// optionLetters returns the letters of a combined short-option cluster or a short option (maps "-uv" to "uv" and "-u" to "u") and whether arg is a cluster.
-// Single short options ("-u"), long options ("--unlimited"), and bare "-" are not clusters.
-func optionLetters(arg string) (string, bool) {
-	letters, hasDash := strings.CutPrefix(arg, "-")
-	if !hasDash || strings.HasPrefix(letters, "-") {
-		return "", false
-	}
-	if len([]rune(letters)) < 2 {
-		return letters, false
-	}
+// optionKind classifies recur's arguments as a type of option.
+type optionKind int
 
-	return letters, true
+const (
+	// optionNone is an argument that is not a recur option: a value, "--", the command, or a bare "-".
+	optionNone optionKind = iota
+	// optionLong is a long option ("--delay").
+	optionLong
+	// optionShort is a short option or a cluster ("-u", "-uv").
+	optionShort
+)
+
+// optionProblem indicates what is wrong with a short option or cluster, if anything.
+type optionProblem int
+
+const (
+	// optionOK means every letter is a known option and only the last takes a value.
+	optionOK optionProblem = iota
+	// optionUnknownLetter means a letter is not a recur option.
+	optionUnknownLetter
+	// optionValueNotLast means a letter that takes a value isn't the last one.
+	optionValueNotLast
+)
+
+// option is the result of classifying one argument to recur.
+type option struct {
+	kind optionKind
+	// letters are the letters of a short option or cluster.
+	letters []rune
+	// takesValue reports whether the next argument is this option's value.
+	takesValue bool
+	// problem and problemLetter describe the first bad letter of a short option or cluster.
+	// A cluster with a problem takes no value.
+	problem       optionProblem
+	problemLetter rune
 }
 
-// shortOptionLen is the length in runes of a standalone short option ("-u").
-const shortOptionLen = 2
+// newOption returns an option of the given kind with every other field at its zero value: no problem, doesn't take a value.
+func newOption(kind optionKind, letters []rune) option {
+	return option{
+		kind:          kind,
+		letters:       letters,
+		takesValue:    false,
+		problem:       optionOK,
+		problemLetter: 0,
+	}
+}
 
-// optionTakesValue reports whether arg is an option whose value is the next argument.
-// arg can be a short option that takes a value on its own ("-a 5") or at the end of a well-formed cluster ("-ua 5") or a long option that takes a value ("--delay 1s").
-// A malformed cluster ("-a5", "-1s") takes no value: the argument after it is still scanned as an option.
-func optionTakesValue(arg string) bool {
-	if takesValue, known := longOptionTakesValue(arg); known {
-		return takesValue
+// classifyOption inspects arg as one argument to recur (before arguments that are passed through).
+//
+// A short option or cluster is valid when every letter is a known option and only the last letter takes a value.
+// A long option is valid when it is a known option.
+// Anything else is optionNone, which callers treat as "not recur's business" (a value, "--", the command, or a bare "-").
+func classifyOption(arg string) option {
+	if isOptionEnd(arg) {
+		return newOption(optionNone, nil)
 	}
 
-	letters, _ := optionLetters(arg)
-	if letters == "" { return false }
+	if takesValue, known := longOptionTakesValue(arg); known {
+		opt := newOption(optionLong, nil)
+		opt.takesValue = takesValue
 
-	runes := []rune(letters)
-	for idx, letter := range runes {
+		return opt
+	}
+
+	letters, hasDash := strings.CutPrefix(arg, "-")
+	if !hasDash || strings.HasPrefix(letters, "-") || letters == "" {
+		return newOption(optionNone, nil)
+	}
+
+	opt := newOption(optionShort, []rune(letters))
+
+	if len(opt.letters) == 1 {
+		// A single short option, known or not, is handled by the main option loop rather than here.
+		// Only clusters are validated in the preprocessing pass.
+		opt.takesValue, _ = shortOptionTakesValue(opt.letters[0])
+
+		return opt
+	}
+
+	last := len(opt.letters) - 1
+
+	for idx, letter := range opt.letters {
 		takesValue, known := shortOptionTakesValue(letter)
 		if !known {
-			return false
+			opt.problem = optionUnknownLetter
+			opt.problemLetter = letter
+
+			return opt
 		}
 
-		if takesValue && idx != len(runes)-1 {
-			return false
+		if takesValue && idx != last {
+			opt.problem = optionValueNotLast
+			opt.problemLetter = letter
+
+			return opt
 		}
 	}
 
-	takesValue, known := shortOptionTakesValue(runes[len(runes)-1])
+	opt.takesValue, _ = shortOptionTakesValue(opt.letters[last])
 
-	return known && takesValue
+	return opt
 }
 
 // expandShortFlags rewrites combined short-option clusters into one argument per option ("-uvd 1s to "-u -v -d 1s").
@@ -724,7 +783,7 @@ func optionTakesValue(arg string) bool {
 // A option that takes value is only allowed as the last option in a cluster and takes the next argument as its value.
 // Gluing a value to its option ("-a5", "-uvd1s") is rejected because it makes the boundary between the options and value ambiguous.
 //
-// Everything from "--" or the first non-option argument on is copied verbatim .
+// Everything starting with from "--" or the first non-option argument is copied verbatim.
 func expandShortFlags(args []string) ([]string, error) {
 	out := make([]string, 0, len(args))
 
@@ -735,40 +794,31 @@ func expandShortFlags(args []string) ([]string, error) {
 			return append(out, args[i:]...), nil
 		}
 
-		letters, isCluster := optionLetters(arg)
-		if !isCluster {
+		opt := classifyOption(arg)
+
+		switch opt.problem {
+		case optionUnknownLetter:
+			return nil, fmt.Errorf("unknown option: -%c in %s", opt.problemLetter, arg)
+
+		case optionValueNotLast:
+			return nil, fmt.Errorf(
+				"invalid option: -%c in %s takes a value; make -%[1]c the last or use '-%[1]c <value>'", opt.problemLetter, arg,
+			)
+
+		case optionOK:
+		}
+
+		if opt.kind != optionShort {
 			out = append(out, arg)
-
-			if optionTakesValue(arg) && i+1 < len(args) {
-				i++
-				out = append(out, args[i])
-			}
-
-			continue
-		}
-
-		runes := []rune(letters)
-		last := len(runes) - 1
-
-		for idx, letter := range runes {
-			takesValue, known := shortOptionTakesValue(letter)
-			if !known {
-				return nil, fmt.Errorf("unknown option: -%c in %s", letter, arg)
-			}
-
-			if takesValue && idx != last {
-				return nil, fmt.Errorf(
-					"invalid option: -%c in %s takes a value; make -%[1]c the last or use '-%[1]c <value>'", letter, arg,
-				)
+		} else {
+			for _, letter := range opt.letters {
+				out = append(out, "-"+string(letter))
 			}
 		}
 
-		for _, letter := range runes {
-			out = append(out, "-"+string(letter))
-		}
-
-		// If a cluster ends in an option that takes a value, the cluster takes the next argument.
-		if takesValue, _ := shortOptionTakesValue(runes[last]); takesValue && i+1 < len(args) {
+		// Copy the value of an option that takes one.
+		// The value may look like an option ("-d -1s").
+		if opt.takesValue && i+1 < len(args) {
 			i++
 			out = append(out, args[i])
 		}
@@ -781,7 +831,10 @@ func expandShortFlags(args []string) ([]string, error) {
 // Either short-circuits all other usage errors.
 //
 // The scan skips the values of options that take them, so "-c -h" is processed correctly.
+// It is deliberately independent of whether the rest of the command line would parse: "-uXh" still prints help.
 func findHelpOrVersion(args []string) (bool, bool) {
+	// skipNext is set after an option that takes a value.
+	// It is carried as state rather than recomputed from the previous argument because a value can itself look like an option ("-c -d -h": "-d" is the value of "-c").
 	skipNext := false
 
 	for _, arg := range args {
@@ -803,10 +856,9 @@ func findHelpOrVersion(args []string) (bool, bool) {
 			return false, true
 		}
 
-		letters, _ := optionLetters(arg)
-		if letters == "" { continue }
+		opt := classifyOption(arg)
 
-		for _, letter := range letters {
+		for _, letter := range opt.letters {
 			switch letter {
 			case shortFlagHelp:
 				return true, false
@@ -816,8 +868,7 @@ func findHelpOrVersion(args []string) (bool, bool) {
 			}
 		}
 
-		// The value of an option that takes one is never a request for help or version.
-		if optionTakesValue(arg) {
+		if opt.takesValue {
 			skipNext = true
 		}
 	}

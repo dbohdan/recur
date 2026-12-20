@@ -251,10 +251,9 @@ func FuzzExpandShortFlags(f *testing.F) {
 				t.Errorf("error %q does not name the offending argument %q", err, first)
 			}
 
-			letters, _ := clusterLetters(first)
 			namesLetter := false
 
-			for _, letter := range letters {
+			for _, letter := range strings.TrimPrefix(first, "-") {
 				if strings.Contains(err.Error(), "-"+string(letter)+" in "+first) ||
 					strings.Contains(err.Error(), "-"+string(letter)+" takes a value") {
 					namesLetter = true
@@ -284,7 +283,7 @@ func FuzzExpandShortFlags(f *testing.F) {
 		// (A value or a command argument may still look like one: "-d -1s".)
 		outModel := modelOptions(out)
 		for _, i := range outModel.options {
-			if _, isCluster := clusterLetters(out[i]); isCluster {
+			if !strings.HasPrefix(out[i], "--") && len([]rune(strings.TrimPrefix(out[i], "-"))) > 1 {
 				t.Errorf("output still contains an option cluster: %q in %q", out[i], out)
 			}
 		}
