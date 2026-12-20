@@ -565,7 +565,7 @@ Options:
           Print version number and exit
 
   -a, --attempts <n>
-          Maximum number of attempts (default: %v; negative for unlimited)
+          Maximum number of attempts (default: %v, negative for unlimited)
 
   -b, --backoff <duration>
           Exponential backoff; wait backoff^(n-1) seconds before attempt n (default: %v, disabled)
@@ -574,7 +574,7 @@ Options:
           Success condition Starlark source file (default: disabled)
 
   -c, --condition <expr>
-          Success condition (Starlark expression; default: %v)
+          Success condition (Starlark expression, default: %v)
 
   -d, --delay <duration>
           Constant delay (default: %v)
@@ -589,16 +589,16 @@ Options:
           Read standard input until EOF at the start and replay it on each attempt
 
   -j, --jitter <max>|<min>,<max>
-          Additional random delay (durations; default: %v, disabled)
+          Additional random delay (durations, default: %v, disabled)
 
   -m, --max-delay <duration>
-          Maximum allowed sum of constant delay, exponential backoff, and Fibonacci backoff (default: %v; automatically increased to the constant delay if shorter)
+          Maximum allowed sum of constant delay, exponential backoff, and Fibonacci backoff (default: %v, automatically increased to the constant delay if shorter)
 
   -O, --hold-stdout
           Buffer standard output for each attempt and only print it on success
 
   -R, --report <path>
-          Report output (file path or '-' for stderr; prefix with 'json:' or 'text:' to override the format; default: disabled)
+          Report output (file path or '-' for stderr, prefix with 'json:' or 'text:' to override the format, default: disabled)
 
   -r, --reset <duration>
           Minimum attempt time that resets exponential and Fibonacci backoff (default: no reset)
