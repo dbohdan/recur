@@ -619,6 +619,7 @@ Options:
           Increase verbosity (up to %v times: 1 attempt results, 2 condition details, 3-4 configuration)
 
 Durations use Go syntax: 500ms, 2.5s, 1m, 1h.
+Short options can be combined (-uv = -u -v); an option that takes a value must come last (-uvd 1s).
 Exit codes: the last command's exit code; 124 on timeout, 127 when the command is not found, 255 on internal error.
 Docs: https://github.com/dbohdan/recur
 `,
@@ -633,6 +634,230 @@ Docs: https://github.com/dbohdan/recur
 	)
 
 	fmt.Print(wrapForTerm(s))
+}
+
+// shortFlagHelp and shortFlagVersion are the single-letter options that short-circuit CLI argument parsing.
+const shortFlagHelp = 'h'
+const shortFlagVersion = 'V'
+
+// shortOptionTakesValue lists every short option of recur.
+// The value is false if the option is boolean.
+var shortOptionTakesValue = map[rune]bool{
+	'a': true,
+	'b': true,
+	'c': true,
+	'C': true,
+	'd': true,
+	'E': false,
+	'f': false,
+	'F': false,
+	'h': false,
+	'I': false,
+	'j': true,
+	'm': true,
+	'O': false,
+	'R': true,
+	'r': true,
+	's': true,
+	'T': false,
+	't': true,
+	'u': false,
+	'V': false,
+	'v': false,
+}
+
+// longOptionTakesValue lists every long option of recur with the same meaning as shortOptionTakesValue.
+var longOptionTakesValue = map[string]bool{
+	"--attempts":       true,
+	"--backoff":        true,
+	"--condition":      true,
+	"--condition-file": true,
+	"--date-time":      false,
+	"--delay":          true,
+	"--fib":            false,
+	"--forever":        false,
+	"--help":           false,
+	"--hold-stderr":    false,
+	"--hold-stdout":    false,
+	"--jitter":         true,
+	"--max-delay":      true,
+	"--replay-stdin":   false,
+	"--report":         true,
+	"--reset":          true,
+	"--seed":           true,
+	"--timeout":        true,
+	"--unlimited":      false,
+	"--verbose":        false,
+	"--version":        false,
+}
+
+// isOptionEnd reports whether arg ends recur's options.
+func isOptionEnd(arg string) bool {
+	return arg == "--" || !strings.HasPrefix(arg, "-")
+}
+
+// clusterLetters returns the letters of a combined short-option cluster ("-uv" to "uv") and whether arg is a cluster.
+// Single short options ("-u"), long options ("--unlimited"), and bare "-" are not clusters.
+func clusterLetters(arg string) (string, bool) {
+	letters, hasDash := strings.CutPrefix(arg, "-")
+	if !hasDash || strings.HasPrefix(letters, "-") || len([]rune(letters)) < 2 {
+		return "", false
+	}
+
+	return letters, true
+}
+
+// optionTakesValue reports whether arg is an option whose value is the next argument.
+// arg can be a short option that takes a value on its own ("-a 5") or at the end of a well-formed cluster ("-ua 5") or a long option that takes a value ("--delay 1s").
+// A malformed cluster ("-a5", "-1s") takes no value: the argument after it is still scanned as an option.
+func optionTakesValue(arg string) bool {
+	if takesValue, known := longOptionTakesValue[arg]; known {
+		return takesValue
+	}
+
+	letters, isCluster := clusterLetters(arg)
+	if !isCluster {
+		if len(arg) != 2 {
+			return false
+		}
+
+		letters = arg[1:]
+	}
+
+	runes := []rune(letters)
+	for idx, letter := range runes {
+		takesValue, known := shortOptionTakesValue[letter]
+		if !known {
+			return false
+		}
+
+		if takesValue && idx != len(runes)-1 {
+			return false
+		}
+	}
+
+	takesValue, known := shortOptionTakesValue[runes[len(runes)-1]]
+
+	return known && takesValue
+}
+
+// expandShortFlags rewrites combined short-option clusters into one argument per option ("-uvd 1s to "-u -v -d 1s").
+//
+// Boolean options can be combined freely.
+// A option that takes value is only allowed as the last option in a cluster and takes the next argument as its value.
+// Gluing a value to its option ("-a5", "-uvd1s") is rejected because it makes the boundary between the options and value ambiguous.
+//
+// Everything from "--" or the first non-option argument on is copied verbatim .
+func expandShortFlags(args []string) ([]string, error) {
+	out := make([]string, 0, len(args))
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+
+		if isOptionEnd(arg) {
+			return append(out, args[i:]...), nil
+		}
+
+		letters, isCluster := clusterLetters(arg)
+		if !isCluster {
+			out = append(out, arg)
+
+			if optionTakesValue(arg) && i+1 < len(args) {
+				i++
+				out = append(out, args[i])
+			}
+
+			continue
+		}
+
+		runes := []rune(letters)
+		last := len(runes) - 1
+
+		for idx, letter := range runes {
+			takesValue, known := shortOptionTakesValue[letter]
+			if !known {
+				return nil, fmt.Errorf("unknown option: %s", arg)
+			}
+
+			if takesValue && idx != last {
+				// Suggest the cluster up to and including the option that takes a value, with the value separated by a space.
+				hint := "-" + string(letter) + " <value>"
+				if idx > 0 {
+					hint = "-" + string(runes[:idx+1]) + " <value>"
+				}
+
+				return nil, fmt.Errorf(
+					"can't parse option %s: -%c takes a value, use %q", arg, letter, hint,
+				)
+			}
+		}
+
+		for _, letter := range runes {
+			out = append(out, "-"+string(letter))
+		}
+
+		// If a cluster ends in an option that takes a value, the cluster takes the next argument.
+		if shortOptionTakesValue[runes[last]] && i+1 < len(args) {
+			i++
+			out = append(out, args[i])
+		}
+	}
+
+	return out, nil
+}
+
+// findHelpOrVersion scans recur's options for the first request for help or version.
+// Either short-circuits all other usage errors.
+//
+// The scan skips the values of options that take them, so "-c -h" is processed correctly.
+func findHelpOrVersion(args []string) (help bool, version bool) {
+	skipNext := false
+
+	for _, arg := range args {
+		if skipNext {
+			skipNext = false
+
+			continue
+		}
+
+		if isOptionEnd(arg) {
+			return false, false
+		}
+
+		switch arg {
+		case "--help":
+			return true, false
+
+		case "--version":
+			return false, true
+		}
+
+		letters, isCluster := clusterLetters(arg)
+		if !isCluster {
+			letters = ""
+
+			if len([]rune(arg)) == 2 {
+				letters = arg[1:]
+			}
+		}
+
+		for _, letter := range letters {
+			switch letter {
+			case shortFlagHelp:
+				return true, false
+
+			case shortFlagVersion:
+				return false, true
+			}
+		}
+
+		// The value of an option that takes one is never a request for help or version.
+		if optionTakesValue(arg) {
+			skipNext = true
+		}
+	}
+
+	return false, false
 }
 
 func parseArgs() retryConfig {
@@ -665,27 +890,42 @@ func parseArgs() retryConfig {
 		os.Exit(exitCodeBadUsage)
 	}
 
-	vShortFlags := regexp.MustCompile("^-v+$")
+	// Help and version take precedence over other usage errors.
+	if printHelp, printVersion := findHelpOrVersion(os.Args[1:]); printHelp || printVersion {
+		if printHelp {
+			help()
+		} else {
+			fmt.Printf("%s\n", version)
+		}
+
+		os.Exit(0)
+	}
+
+	// Expand combined short options ("-uv" to "-u -v").
+	expanded, err := expandShortFlags(os.Args[1:])
+	if err != nil {
+		usageError("%v", err)
+	}
+
+	args := append([]string{os.Args[0]}, expanded...)
 
 	// Parse the command-line options.
 	var i int
-	printHelp := false
-	printVersion := false
 	conditionSet := false
 	conditionFileSet := false
 
 	nextArg := func(flag string) string {
 		i++
 
-		if i >= len(os.Args) {
+		if i >= len(args) {
 			usageError("no value for option: %s", flag)
 		}
 
-		return os.Args[i]
+		return args[i]
 	}
 
-	for i = 1; i < len(os.Args); i++ {
-		arg := os.Args[i]
+	for i = 1; i < len(args); i++ {
+		arg := args[i]
 
 		if arg == "--" {
 			i++
@@ -746,9 +986,6 @@ func parseArgs() retryConfig {
 
 		case "-F", "--fib":
 			config.Fibonacci = true
-
-		case "-h", "--help":
-			printHelp = true
 
 		case "-I", "--replay-stdin":
 			config.ReplayStdin = true
@@ -816,32 +1053,12 @@ func parseArgs() retryConfig {
 		case "-u", "--unlimited", "-f", "--forever":
 			config.MaxAttempts = -1
 
-		case "-V", "--version":
-			printVersion = true
-
-		// "-v" is handled in the default case.
-		case "--verbose":
+		case "-v", "--verbose":
 			config.Verbose++
 
 		default:
-			if vShortFlags.MatchString(arg) {
-				config.Verbose += len(arg) - 1
-
-				continue
-			}
-
 			usageError("unknown option: %v", arg)
 		}
-	}
-
-	if printHelp {
-		help()
-		os.Exit(0)
-	}
-
-	if printVersion {
-		fmt.Printf("%s\n", version)
-		os.Exit(0)
 	}
 
 	if conditionSet && conditionFileSet {
@@ -852,12 +1069,12 @@ func parseArgs() retryConfig {
 		usageError("up to %d verbose options is allowed", verboseLevelMax)
 	}
 
-	if i >= len(os.Args) {
+	if i >= len(args) {
 		usageError("<command> is required%v", "")
 	}
 
-	config.Command = os.Args[i]
-	config.Args = os.Args[i+1:]
+	config.Command = args[i]
+	config.Args = args[i+1:]
 
 	return config
 }

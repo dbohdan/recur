@@ -78,20 +78,259 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-func TestUnknownOptBeforeHelp(t *testing.T) {
-	_, _, err := runCommand("--foo", "--help", commandExit99)
+func TestCombinedShortFlags(t *testing.T) {
+	t.Run("-uv equals -u -v", func(t *testing.T) {
+		stdout, _, err := runCommand("-uv", "--condition", "attempt == 5", commandHello)
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
 
-	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 2 {
-		t.Errorf("Expected exit status 2, got %v", err)
+		if count := len(regexp.MustCompile("hello").FindAllString(stdout, -1)); count != 5 {
+			t.Errorf("Expected 5 instances of 'hello', got %d", count)
+		}
+	})
+
+	t.Run("-uFv with negative delay value", func(t *testing.T) {
+		_, stderr, _ := runCommand("-uFv", "-d", "-33.99s", "-a", "2", commandExit99)
+
+		if count := len(regexp.MustCompile("command exited with code 99").FindAllString(stderr, -1)); count != 2 {
+			t.Errorf("Expected 2 instances of 'command exited with code 99', got %d", count)
+		}
+	})
+
+	t.Run("-vv counts as two verbose options", func(t *testing.T) {
+		_, stderr, _ := runCommand("-vv", "-a", "2", "-c", "False", commandHello)
+
+		// Level 2 logs condition details; level 1 does not.
+		if count := len(regexp.MustCompile("condition not met").FindAllString(stderr, -1)); count != 2 {
+			t.Errorf("Expected 2 instances of 'condition not met', got %d", count)
+		}
+	})
+
+	t.Run("-vvvvvv is too many", func(t *testing.T) {
+		_, stderr, err := runCommand("-vvvvvv", "")
+
+		if matched, _ := regexp.MatchString("Error:.*?verbose options", stderr); !matched {
+			t.Error("Expected 'Error:.*?verbose options' in stderr")
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("-Ef is not -EF", func(t *testing.T) {
+		// -Ef: hold stderr and retry forever until attempt 2.
+		stdout, _, err := runCommand("-Ef", "-c", "attempt == 2", commandHello)
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+
+		if count := strings.Count(stdout, "hello"); count != 2 {
+			t.Errorf("Expected 2 instances of 'hello', got %d", count)
+		}
+	})
+
+	t.Run("value option last in cluster", func(t *testing.T) {
+		stdout, _, err := runCommand("-uvd", "1s", "-c", "attempt == 2", commandHello)
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+
+		if count := strings.Count(stdout, "hello"); count != 2 {
+			t.Errorf("Expected 2 instances of 'hello', got %d", count)
+		}
+	})
+
+	t.Run("glued value in cluster", func(t *testing.T) {
+		_, stderr, err := runCommand("-uvd1s", commandHello)
+
+		if matched, _ := regexp.MatchString(`can't parse option -uvd1s: -d takes a value, use "-uvd <value>"`, stderr); !matched {
+			t.Errorf("Expected 'can't parse option' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("glued value after single option", func(t *testing.T) {
+		_, stderr, err := runCommand("-a5", commandHello)
+
+		if matched, _ := regexp.MatchString(`can't parse option -a5: -a takes a value, use "-a <value>"`, stderr); !matched {
+			t.Errorf("Expected 'can't parse option' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("unknown letter in cluster", func(t *testing.T) {
+		_, stderr, err := runCommand("-uX", commandHello)
+
+		if matched, _ := regexp.MatchString("unknown option: -uX", stderr); !matched {
+			t.Errorf("Expected 'unknown option: -uX' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("not expanded after --", func(t *testing.T) {
+		_, _, err := runCommand("--", "-uv")
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeCommandNotFound {
+			t.Errorf("Expected exit status 127 for command '-uv', got %v", err)
+		}
+	})
+
+	t.Run("negative values still accepted", func(t *testing.T) {
+		stdout, _, err := runCommand("-a", "-1", "-c", "attempt == 2", "-d", "-1s", commandHello)
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+
+		if count := strings.Count(stdout, "hello"); count != 2 {
+			t.Errorf("Expected 2 instances of 'hello', got %d", count)
+		}
+	})
+}
+
+// expectHelpOrVersion runs recur and checks that it prints the help message or the version and exits with status 0.
+func expectHelpOrVersion(t *testing.T, wantVersion bool, args ...string) {
+	t.Helper()
+
+	stdout, stderr, err := runCommand(args...)
+
+	if err != nil {
+		t.Errorf("Expected no error, got %v", err)
+	}
+
+	output := stdout + stderr
+	if wantVersion {
+		if matched, _ := regexp.MatchString(`^\d+\.\d+\.\d+\n$`, stdout); !matched {
+			t.Errorf("Expected version in stdout, got %q", stdout)
+		}
+
+		return
+	}
+
+	if !strings.Contains(output, "Usage: ") || !strings.Contains(output, "Options:") {
+		t.Errorf("Expected help message, got stdout %q, stderr %q", stdout, stderr)
 	}
 }
 
-func TestUnknownOptAfterHelp(t *testing.T) {
-	_, _, err := runCommand("--help", "--foo", commandExit99)
+// TestHelpShortCircuits checks that requesting help wins over usage error in recur's options.
+func TestHelpShortCircuits(t *testing.T) {
+	t.Run("alone", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-h")
+	})
 
-	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 2 {
-		t.Errorf("Expected exit status 2, got %v", err)
-	}
+	t.Run("after unknown long option", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "--foo", "--help", commandExit99)
+	})
+
+	t.Run("before unknown long option", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "--help", "--foo", commandExit99)
+	})
+
+	t.Run("after unknown cluster", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "--wrong", "-uXh", commandExit99)
+	})
+
+	t.Run("in cluster with unknown letter", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-uXh", commandExit99)
+	})
+
+	t.Run("after too many verbose options", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-vvvvvv", "-h", "")
+	})
+
+	t.Run("after mutually exclusive conditions", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-c", "True", "-C", "cond.star", "-h", commandExit99)
+	})
+
+	t.Run("after options that take value", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-c", "False", "-a", "5", "-h", commandExit99)
+	})
+
+	t.Run("before version in cluster", func(t *testing.T) {
+		expectHelpOrVersion(t, false, "-hV")
+	})
+}
+
+// TestHelpDoesNotShortCircuit checks that "-h" is not treated as a request for help when it is the value of an option or belongs to the command.
+func TestHelpDoesNotShortCircuit(t *testing.T) {
+	t.Run("value of -c", func(t *testing.T) {
+		_, stderr, err := runCommand("-c", "-h", commandHello)
+		if matched, _ := regexp.MatchString("undefined: h", stderr); !matched {
+			t.Errorf("Expected 'undefined: h' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+			t.Errorf("Expected exit status 1, got %v", err)
+		}
+	})
+
+	t.Run("value of -a", func(t *testing.T) {
+		_, stderr, err := runCommand("-a", "-h", commandHello)
+		if matched, _ := regexp.MatchString("invalid maximum number of attempts: -h", stderr); !matched {
+			t.Errorf("Expected 'invalid maximum number of attempts: -h' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 2 {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("value of -c at end of cluster", func(t *testing.T) {
+		_, stderr, err := runCommand("-uc", "-h", commandHello)
+		if matched, _ := regexp.MatchString("undefined: h", stderr); !matched {
+			t.Errorf("Expected 'undefined: h' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+			t.Errorf("Expected exit status 1, got %v", err)
+		}
+	})
+
+	t.Run("after --", func(t *testing.T) {
+		_, stderr, err := runCommand("--", "-h")
+		if matched, _ := regexp.MatchString("maximum 10 attempts reached", stderr); !matched {
+			t.Errorf("Expected 'maximum 10 attempts reached' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeCommandNotFound {
+			t.Errorf("Expected exit status 127, got %v", err)
+		}
+	})
+
+	t.Run("argument of the command", func(t *testing.T) {
+		stdout, stderr, err := runCommand(commandHello, "-h")
+		if matched, _ := regexp.MatchString("print message to stderr", stdout+stderr); !matched {
+			t.Errorf("Expected the command's own help in output, got stdout %q, stderr %q", stdout, stderr)
+		}
+
+		if err != nil {
+			t.Errorf("Expected no error, got %v", err)
+		}
+	})
+}
+
+func TestVersionShortCircuits(t *testing.T) {
+	t.Run("alone", func(t *testing.T) {
+		expectHelpOrVersion(t, true, "-V")
+	})
+
+	t.Run("after unknown long option", func(t *testing.T) {
+		expectHelpOrVersion(t, true, "--wrong", "-V")
+	})
+
+	t.Run("in cluster before help", func(t *testing.T) {
+		expectHelpOrVersion(t, true, "-Vh")
+	})
 }
 
 func TestEcho(t *testing.T) {
