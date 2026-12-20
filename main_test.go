@@ -169,8 +169,20 @@ func TestCombinedShortFlags(t *testing.T) {
 	t.Run("unknown letter in cluster", func(t *testing.T) {
 		_, stderr, err := runCommand("-uX", commandHello)
 
-		if matched, _ := regexp.MatchString("unknown option: -uX", stderr); !matched {
-			t.Errorf("Expected 'unknown option: -uX' in stderr, got %q", stderr)
+		if matched, _ := regexp.MatchString("unknown option: -X in -uX", stderr); !matched {
+			t.Errorf("Expected 'unknown option: -X in -uX' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("uppercase letter mistaken for lowercase in cluster", func(t *testing.T) {
+		_, stderr, err := runCommand("-FM", commandHello)
+
+		if matched, _ := regexp.MatchString("unknown option: -M in -FM", stderr); !matched {
+			t.Errorf("Expected 'unknown option: -M in -FM' in stderr, got %q", stderr)
 		}
 
 		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {

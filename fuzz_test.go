@@ -244,18 +244,27 @@ func FuzzExpandShortFlags(f *testing.F) {
 		}
 
 		if err != nil {
-			named := false
+			// expandShortFlags stops at the first bad cluster.
+			// It tells you what the cluster is with the specific letter that is the problem.
+			first := args[m.badShort[0]]
+			if !strings.Contains(err.Error(), first) {
+				t.Errorf("error %q does not name the offending argument %q", err, first)
+			}
 
-			for _, i := range m.badShort {
-				if strings.Contains(err.Error(), args[i]) {
-					named = true
+			letters, _ := clusterLetters(first)
+			namesLetter := false
+
+			for _, letter := range letters {
+				if strings.Contains(err.Error(), "-"+string(letter)+" in "+first) ||
+					strings.Contains(err.Error(), "-"+string(letter)+" takes a value") {
+					namesLetter = true
 
 					break
 				}
 			}
 
-			if !named {
-				t.Errorf("error %q does not name any offending argument of %q (bad: %v)", err, args, m.badShort)
+			if !namesLetter {
+				t.Errorf("error %q does not say which letter of %q is the problem", err, first)
 			}
 
 			return

@@ -756,7 +756,7 @@ func expandShortFlags(args []string) ([]string, error) {
 		for idx, letter := range runes {
 			takesValue, known := shortOptionTakesValue(letter)
 			if !known {
-				return nil, fmt.Errorf("unknown option: %s", arg)
+				return nil, fmt.Errorf("unknown option: -%c in %s", letter, arg)
 			}
 
 			if takesValue && idx != last {
