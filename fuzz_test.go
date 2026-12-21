@@ -43,6 +43,22 @@ type model struct {
 	badLong []int
 }
 
+// hasOptionValue reports whether the option at args[i] has a value, and consumes it.
+// Everything qualifies as a value except "--".
+// "--" that always ends recur's options.
+func hasOptionValue(args []string, i int) bool {
+	if i+1 >= len(args) {
+		return false
+	}
+
+	return args[i+1] != "--"
+}
+
+// endOfArgs reports whether i is the last argument.
+func endOfArgs(args []string, i int) bool {
+	return i+1 >= len(args)
+}
+
 // modelOptions walks args left to right.
 // It processes each option argument: either a long option, a single short option, or a group.
 // If an option takes a value (as a single option or the last in a group), it consumes the next argument.
@@ -77,12 +93,14 @@ func modelOptions(args []string) model {
 			m.options = append(m.options, i)
 
 			if takesValue {
-				if i+1 >= len(args) {
+				if endOfArgs(args, i) {
 					return m
 				}
 
-				m.values[i] = i + 1
-				i++
+				if hasOptionValue(args, i) {
+					m.values[i] = i + 1
+					i++
+				}
 			}
 
 			continue
@@ -107,7 +125,7 @@ func modelOptions(args []string) model {
 
 			m.options = append(m.options, i)
 
-			if takesValue && i+1 < len(args) {
+			if takesValue && hasOptionValue(args, i) {
 				m.values[i] = i + 1
 				i++
 			}
@@ -134,12 +152,14 @@ func modelOptions(args []string) model {
 		m.options = append(m.options, i)
 
 		if takesValue, _ := shortOptionTakesValue(runes[len(runes)-1]); takesValue {
-			if i+1 >= len(args) {
+			if endOfArgs(args, i) {
 				return m
 			}
 
-			m.values[i] = i + 1
-			i++
+			if hasOptionValue(args, i) {
+				m.values[i] = i + 1
+				i++
+			}
 		}
 	}
 
@@ -223,6 +243,9 @@ var fuzzSeeds = []string{
 	"-c", "-a", "-c -c -h", "-cc -h", "-ucX -h", "-hVX", "-XhV", "-éh", "-hé",
 	"-a5 -h", "-uvd1s -h", "--wrong", "--wrong --wrong", "--wrong cmd", "cmd",
 	"-u -d 1s -v cmd -- -h", "-ua -1 cmd", "-uc -V cmd", "-c --help",
+	// "--" is never a value: it ends recur's options.
+	"-a --", "-a -- cmd", "-d -- cmd", "-R -- cmd", "-c -- cmd", "-ua -- cmd", "-uvd -- cmd",
+	"-a -- -h", "-c -- -h", "-- -- cmd", "-a -- -- cmd", "-a -- -a 1 cmd", "--delay -- cmd",
 }
 
 // FuzzExpandOptionGroups checks that expanding groups is a pure, lossless rewriting of recur's options for arbitrary inputs.

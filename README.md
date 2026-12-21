@@ -158,6 +158,8 @@ recur --backoff 2s --condition False --max-delay 1m --unlimited --reset 5m foo -
 recur exits with the last command's exit code unless the user overrides this in the condition.
 When the command is not found during the last attempt, recur exits with code 127.
 recur exits with code 124 on timeout and 255 on internal error.
+A missing command is a retryable failure, so with `-u`/`--unlimited` and no delay recur keeps retrying it silently until you interrupt it.
+Use `-v` to see the attempts.
 
 > [!NOTE]
 > The option `-f`/`--forever` is deprecated because of the ambiguity of "forever".

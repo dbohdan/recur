@@ -817,8 +817,9 @@ func expandOptionGroups(args []string) ([]string, error) {
 		}
 
 		// Copy the value of an option that takes one.
-		// The value may look like an option ("-d -1s").
-		if opt.takesValue && i+1 < len(args) {
+		// The value may look like an option ("-d -1s"), but it is never "--":
+		// that always ends recur's options and is left in place, so the option is reported as having no value.
+		if opt.takesValue && i+1 < len(args) && args[i+1] != "--" {
 			i++
 			out = append(out, args[i])
 		}
@@ -833,16 +834,8 @@ func expandOptionGroups(args []string) ([]string, error) {
 // The scan skips the values of options that take them, so "-c -h" is processed correctly.
 // It is deliberately independent of whether the rest of the command line would parse: "-uXh" still prints help.
 func findHelpOrVersion(args []string) (bool, bool) {
-	// skipNext is set after an option that takes a value.
-	// It is carried as state rather than recomputed from the previous argument because a value can itself look like an option ("-c -d -h": "-d" is the value of "-c").
-	skipNext := false
-
-	for _, arg := range args {
-		if skipNext {
-			skipNext = false
-
-			continue
-		}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 
 		if isOptionEnd(arg) {
 			return false, false
@@ -868,8 +861,11 @@ func findHelpOrVersion(args []string) (bool, bool) {
 			}
 		}
 
-		if opt.takesValue {
-			skipNext = true
+		// Skip the value of an option that takes one with the exception of "--", which always ends the processing of options.
+		// The scan then stops at "--" on the next iteration.
+		// (For "-a -- cmd", "-a" has no value.)
+		if opt.takesValue && i+1 < len(args) && args[i+1] != "--" {
+			i++
 		}
 	}
 
@@ -933,7 +929,7 @@ func parseArgs() retryConfig {
 	nextArg := func(flag string) string {
 		i++
 
-		if i >= len(args) {
+		if i >= len(args) || args[i] == "--" {
 			usageError("no value for option: %s", flag)
 		}
 
@@ -1087,6 +1083,10 @@ func parseArgs() retryConfig {
 
 	if i >= len(args) {
 		usageError("<command> is required%v", "")
+	}
+
+	if args[i] == "" {
+		usageError("<command> must not be empty%v", "")
 	}
 
 	config.Command = args[i]

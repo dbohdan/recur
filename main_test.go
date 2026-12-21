@@ -70,6 +70,32 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+func TestEmptyCommand(t *testing.T) {
+	t.Run("alone", func(t *testing.T) {
+		_, stderr, err := runCommand("")
+
+		if matched, _ := regexp.MatchString(`<command> must not be empty`, stderr); !matched {
+			t.Errorf("Expected '<command> must not be empty' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("after options", func(t *testing.T) {
+		_, stderr, err := runCommand("-a", "1", "")
+
+		if matched, _ := regexp.MatchString(`<command> must not be empty`, stderr); !matched {
+			t.Errorf("Expected '<command> must not be empty' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+}
+
 func TestVersion(t *testing.T) {
 	stdout, _, _ := runCommand("--version")
 
@@ -399,6 +425,80 @@ func TestEndOfOptionsHelp(t *testing.T) {
 	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 99 {
 		t.Errorf("Expected exit status 99, got %v", err)
 	}
+}
+
+// TestDoubleDashIsNotAValue checks that "--" never serves as the value of an option.
+// It only ends recur's options, so an option followed by "--" is reported as having no value rather than taking "--" or the next argument.
+func TestDoubleDashIsNotAValue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"short option", []string{"-a", "--", commandHello}},
+		{"duration option", []string{"-d", "--", commandHello}},
+		{"condition", []string{"-c", "--", commandHello}},
+		{"condition file", []string{"-C", "--", commandHello}},
+		{"report", []string{"-R", "--", commandHello}},
+		{"long option", []string{"--delay", "--", commandHello}},
+		{"end of group", []string{"-ua", "--", commandHello}},
+		{"before -h", []string{"-a", "--", "-h"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, stderr, err := runCommand(tc.args...)
+
+			if matched, _ := regexp.MatchString(`no value for option`, stderr); !matched {
+				t.Errorf("Expected 'no value for option' in stderr, got %q", stderr)
+			}
+
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+				t.Errorf("Expected exit status 2, got %v", err)
+			}
+		})
+	}
+
+	t.Run("-- still ends options and can be the command", func(t *testing.T) {
+		// The first "--" ends recur's options; the second is the command.
+		// It is (normally) not found, which is a retryable failure: recur runs out of attempts and exits 127
+		// (instead of treating the second "--" as a delimiter or an option value).
+		_, stderr, err := runCommand("--", "--")
+
+		if matched, _ := regexp.MatchString("maximum 10 attempts reached", stderr); !matched {
+			t.Errorf("Expected 'maximum 10 attempts reached' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeCommandNotFound {
+			t.Errorf("Expected exit status 127, got %v", err)
+		}
+	})
+
+	t.Run("-R -- does not create a file named --", func(t *testing.T) {
+		// Run recur from a scratch directory by absolute path so that any file it creates lands there and can be checked for.
+		recurPath, err := filepath.Abs(commandRecur)
+		if err != nil {
+			t.Fatalf("Failed to resolve recur path: %v", err)
+		}
+
+		workDir, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("Failed to get working directory: %v", err)
+		}
+
+		tempDir := t.TempDir()
+		if err := os.Chdir(tempDir); err != nil {
+			t.Fatalf("Failed to change directory: %v", err)
+		}
+
+		defer func() {
+			_ = os.Chdir(workDir)
+		}()
+
+		cmd := exec.Command(recurPath, "-R", "--", filepath.Join(workDir, commandHello))
+		_ = cmd.Run()
+
+		if _, statErr := os.Stat("--"); !os.IsNotExist(statErr) {
+			t.Errorf("Expected no file named '--', stat error: %v", statErr)
+		}
+	})
 }
 
 func TestAttemptsTrailingGarbageOptions(t *testing.T) {
