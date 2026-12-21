@@ -621,7 +621,7 @@ Options:
 Durations use Go syntax: 500ms, 2.5s, 1m, 1h.
 Short options can be grouped (-uv = -u -v); an option that takes a value must come last (-uvd 1s).
 Exit codes: the last command's exit code; 124 on timeout, 127 when the command is not found, 255 on internal error.
-Docs: https://github.com/dbohdan/recur
+Docs: https://dbohdan.com/recur
 `,
 		maxAttemptsDefault,
 		formatDuration(backoffDefault),
