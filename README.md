@@ -321,6 +321,9 @@ The most significant differences between Starlark and Python for this purpose ar
 - Starlark has no set literals.
   Write `code in (1, 2, 3)`, `code in [1, 2, 3]`, or `code in set([1, 2, 3])` instead of `code in {1, 2, 3}`.
 
+A condition expression (`-c`/`--condition`) that doesn't parse or consists of nothing but whitespace is a usage error.
+Starlark is dynamically typed, so name and type errors must be caught at runtime.
+
 You can use the following variables in the condition expression:
 
 - `attempt`: `int` — the number of the current attempt, starting at one.
@@ -383,7 +386,6 @@ The same variables and built-in functions are available in condition files as in
 
 The `-C`/`--condition-file` and `-c`/`--condition` options are mutually exclusive.
 
-An invalid condition expression (`-c`/`--condition`) is a fatal error; an expression with nothing but whitespace in it is rejected before the command runs at all.
 Unlike an invalid condition expression, an invalid condition file is not a fatal error.
 The condition file is loaded after every attempt and can change (for example, if you edit it).
 Therefore, when a condition file is invalid, recur logs the error and treats the attempt as a failure instead of terminating.

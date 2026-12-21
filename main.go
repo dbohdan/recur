@@ -1082,6 +1082,16 @@ func parseArgs() retryConfig {
 		usageError("--condition must not be empty%v", "")
 	}
 
+	// Reject syntactically invalid expressions early too.
+	// The parser's error  message is the same evaluation would give, just before the command runs instead of after the first attempt.
+	// Starlark is dynamically typed.
+	// Name and type errors are not caught here.
+	if conditionSet {
+		if err := checkCondition(config.Condition); err != nil {
+			usageError("invalid condition: %v", err)
+		}
+	}
+
 	if config.Verbose > verboseLevelMax {
 		usageError("up to %d verbose options is allowed", verboseLevelMax)
 	}

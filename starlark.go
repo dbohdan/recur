@@ -233,6 +233,15 @@ func makeIOBuffer(content []byte, flushVarName string, enable bool) starlark.Val
 	}
 }
 
+// checkCondition parses a condition expression without evaluating it.
+// It's used to syntax errors before the first attempt rather than after the command has already run.
+// It uses the same parser options as evaluateCondition, so anything it accepts the evaluator also accepts.
+func checkCondition(expr string) error {
+	_, err := syntax.LegacyFileOptions().ParseExpr("", expr, 0)
+
+	return err
+}
+
 func evaluateCondition(attemptInfo attempt, expr string, conditionFile string, stdinContent []byte, stdoutContent []byte, stderrContent []byte, replayStdin bool, holdStdout bool, holdStderr bool) (conditionEvalResult, error) {
 	//nolint:exhaustruct
 	thread := &starlark.Thread{Name: "condition"}

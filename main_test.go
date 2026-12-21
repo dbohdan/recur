@@ -663,6 +663,69 @@ func TestConditionEmpty(t *testing.T) {
 	})
 }
 
+// TestConditionSyntaxError checks that a condition that does not parse is a usage error reported before the command runs.
+func TestConditionSyntaxError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		expr string
+		want string
+	}{
+		{"statement", "pass", "got pass, want primary expression"},
+		{"assignment", "code = 0", "got '=' after expression, want EOF"},
+		{"dangling operator", "code ==", "got end of file, want primary expression"},
+		{"unbalanced paren", "(", "got end of file, want primary expression"},
+		{"is", "code is None", "got is after expression, want EOF"},
+		{"set literal", "code in {1, 2}", "got ','"},
+		{"function definition", "def main():\n    return True", "got def, want primary expression"},
+		{"if statement", "if code == 0:\n    True", "got if, want primary expression"},
+		{"unterminated string", "'code", "unexpected EOF in string"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "ran")
+
+			args := []string{"-c", tc.expr, "sh", "-c", "touch " + marker}
+			_, stderr, err := runCommand(args...)
+
+			if matched, _ := regexp.MatchString(regexp.QuoteMeta(tc.want), stderr); !matched {
+				t.Errorf("Expected %q in stderr, got %q", tc.want, stderr)
+			}
+
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+				t.Errorf("Expected exit status 2, got %v", err)
+			}
+
+			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+				t.Errorf("Command ran despite the invalid condition (stat error: %v)", statErr)
+			}
+		})
+	}
+
+	// Errors that depend on the values the first attempt produces are left to the evaluator.
+	t.Run("name error is left to the evaluator", func(t *testing.T) {
+		_, stderr, err := runCommand("-c", "undefined_name", commandHello)
+
+		if matched, _ := regexp.MatchString("condition evaluation failed: :1:1: undefined: undefined_name", stderr); !matched {
+			t.Errorf("Expected 'undefined: undefined_name' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+			t.Errorf("Expected exit status 1, got %v", err)
+		}
+	})
+
+	t.Run("type error is left to the evaluator", func(t *testing.T) {
+		_, stderr, err := runCommand("-c", `exit("foo")`, commandHello)
+
+		if matched, _ := regexp.MatchString(`exit code wasn't 'int' or 'None'`, stderr); !matched {
+			t.Errorf("Expected 'exit code wasn't' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
+			t.Errorf("Expected exit status 1, got %v", err)
+		}
+	})
+}
+
 func TestConditionAttemptForever(t *testing.T) {
 	t.Run("--forever", func(t *testing.T) {
 		stdout, _, _ := runCommand("--condition", "attempt == 5", "--forever", commandHello)
