@@ -7,6 +7,8 @@ vars:
     test/exit99
     test/hello
     test/sleep
+  # How long to fuzz each target (`task fuzz FUZZTIME=5m` to override).
+  FUZZTIME: 30s
 
 env:
   CGO_ENABLED: 0
@@ -103,6 +105,19 @@ tasks:
     desc: 'Format source code'
     cmds:
       - golangci-lint fmt ./...
+
+  fuzz:
+    desc: 'Fuzz each fuzz test for FUZZTIME (default 30s); seeds run under "test"'
+    deps:
+      - build
+    cmds:
+      # Go refuses to fuzz more than one target at a time, so loop over them.
+      # `-run '^$'` skips the ordinary tests; they belong to `task test`.
+      - |
+        for target in $(go test -list '^Fuzz' . | grep '^Fuzz'); do
+          echo "=== Fuzzing $target for {{.FUZZTIME}}"
+          go test -run '^$' -fuzz "^${target}\$" -fuzztime {{.FUZZTIME}} . || exit 1
+        done
 
   lint:
     desc: 'Run linters'
