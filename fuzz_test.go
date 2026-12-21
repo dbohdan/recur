@@ -25,7 +25,7 @@ import (
 	"testing"
 )
 
-// The fuzz tests in this file check expandShortFlags and findHelpOrVersion as pure functions against an simple, independent reference model of the grammar.
+// The fuzz tests in this file check expandOptionGroups and findHelpOrVersion as pure functions against a simple, independent reference model of the grammar.
 
 // model describes recur's options as the grammar defines them.
 type model struct {
@@ -36,16 +36,16 @@ type model struct {
 	// tail is the index of "--" or the first non-option argument, or len(args).
 	tail int
 	// badShort lists the indices of short-option arguments that cannot be parsed (unknown letter or glued value).
-	// expandShortFlags must reject these.
+	// expandOptionGroups must reject these.
 	badShort []int
 	// badLong lists the indices of unknown long options.
-	// expandShortFlags leaves these for the main option loop to report.
+	// expandOptionGroups leaves these for the main option loop to report.
 	badLong []int
 }
 
 // modelOptions walks args left to right.
-// It processes each option argument is either a long option, a single short option, or a cluster.
-// If an option take a value (as a single option or the last in a cluster), it consumes the next argument.
+// It processes each option argument: either a long option, a single short option, or a group.
+// If an option takes a value (as a single option or the last in a group), it consumes the next argument.
 func modelOptions(args []string) model {
 	m := model{values: map[int]int{}, tail: len(args)}
 
@@ -146,7 +146,7 @@ func modelOptions(args []string) model {
 	return m
 }
 
-// modelLetters concatenates the letters of every short option (a cluster contributes all of its letters).
+// modelLetters concatenates the letters of every short option (a group contributes all of its letters).
 func modelLetters(args []string, m model) string {
 	var sb strings.Builder
 
@@ -164,7 +164,7 @@ func modelLetters(args []string, m model) string {
 
 // modelHelpVersion finds the first request for help or version.
 // Unlike modelOptions, it looks at every option argument.
-// Arequest for help inside a malformed cluster still counts.
+// A request for help inside a malformed group still counts.
 // Only the values of options that take them options are skipped, and only when the option itself is known.
 func modelHelpVersion(args []string, m model) (bool, bool) {
 	isValue := map[int]bool{}
@@ -225,8 +225,8 @@ var fuzzSeeds = []string{
 	"-u -d 1s -v cmd -- -h", "-ua -1 cmd", "-uc -V cmd", "-c --help",
 }
 
-// FuzzExpandShortFlags checks that cluster expansion is a pure, lossless rewriting of recur's options for arbitrary inputs.
-func FuzzExpandShortFlags(f *testing.F) {
+// FuzzExpandOptionGroups checks that expanding groups is a pure, lossless rewriting of recur's options for arbitrary inputs.
+func FuzzExpandOptionGroups(f *testing.F) {
 	for _, s := range fuzzSeeds {
 		f.Add(s)
 	}
@@ -236,16 +236,16 @@ func FuzzExpandShortFlags(f *testing.F) {
 
 		m := modelOptions(args)
 
-		out, err := expandShortFlags(args)
+		out, err := expandOptionGroups(args)
 
-		// expandShortFlags rejects an unparseable short-option argument and nothing else (unknown long options are left to the main option loop).
+		// expandOptionGroups rejects an unparseable short-option argument and nothing else (unknown long options are left to the main option loop).
 		if (err != nil) != (len(m.badShort) > 0) {
-			t.Fatalf("expandShortFlags(%q) error = %v, model says badShort = %v", args, err, m.badShort)
+			t.Fatalf("expandOptionGroups(%q) error = %v, model says badShort = %v", args, err, m.badShort)
 		}
 
 		if err != nil {
-			// expandShortFlags stops at the first bad cluster.
-			// It tells you what the cluster is with the specific letter that is the problem.
+			// expandOptionGroups stops at the first bad group.
+			// It tells you what the group is with the specific letter that is the problem.
 			first := args[m.badShort[0]]
 			if !strings.Contains(err.Error(), first) {
 				t.Errorf("error %q does not name the offending argument %q", err, first)
@@ -270,7 +270,7 @@ func FuzzExpandShortFlags(f *testing.F) {
 		}
 
 		// The output is a normal form; expanding it again changes nothing.
-		again, err2 := expandShortFlags(out)
+		again, err2 := expandOptionGroups(out)
 		if err2 != nil {
 			t.Fatalf("second expansion failed for %q -> %q: %v", args, out, err2)
 		}
@@ -279,12 +279,12 @@ func FuzzExpandShortFlags(f *testing.F) {
 			t.Errorf("expansion is not idempotent: %q -> %q -> %q", args, out, again)
 		}
 
-		// The output never contains a cluster among its options.
+		// The output never contains a group among its options.
 		// (A value or a command argument may still look like one: "-d -1s".)
 		outModel := modelOptions(out)
 		for _, i := range outModel.options {
 			if !strings.HasPrefix(out[i], "--") && len([]rune(strings.TrimPrefix(out[i], "-"))) > 1 {
-				t.Errorf("output still contains an option cluster: %q in %q", out[i], out)
+				t.Errorf("output still contains an option group: %q in %q", out[i], out)
 			}
 		}
 
@@ -354,9 +354,9 @@ func FuzzFindHelpOrVersion(f *testing.F) {
 	})
 }
 
-// FuzzExpandAndHelpAgree checks that expansion and the help scan agree on which arguments are values.
+// FuzzGroupsAndHelpAgree checks that expansion and the help scan agree on which arguments are values.
 // If expansion succeeds, every "-h"/"-V" that survives as an option must have been reported, and everything reported must survive as an option.
-func FuzzExpandAndHelpAgree(f *testing.F) {
+func FuzzGroupsAndHelpAgree(f *testing.F) {
 	for _, s := range fuzzSeeds {
 		f.Add(s)
 	}
@@ -366,9 +366,9 @@ func FuzzExpandAndHelpAgree(f *testing.F) {
 
 		help, version := findHelpOrVersion(args)
 
-		out, err := expandShortFlags(args)
+		out, err := expandOptionGroups(args)
 		if err != nil {
-			// If the command line doesn't parse, help may still have been requested from a malformed cluster ("-uXh").
+			// If the command line doesn't parse, help may still have been requested from a malformed group ("-uXh").
 
 			return
 		}

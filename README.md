@@ -125,7 +125,7 @@ shorter)
 details, 3-4 configuration)
 
 Durations use Go syntax: 500ms, 2.5s, 1m, 1h.
-Short options can be combined (-uv = -u -v); an option that takes a value must
+Short options can be grouped (-uv = -u -v); an option that takes a value must
 come last (-uvd 1s).
 Exit codes: the last command's exit code; 124 on timeout, 127 when the command
 is not found, 255 on internal error.
@@ -137,8 +137,8 @@ Duration arguments take [Go duration strings](https://pkg.go.dev/time#ParseDurat
 for example, `0`, `100ms`, `2.5s`, `0.5m`, or `1h`.
 The value of `-j`/`--jitter` must be either a single duration or two durations joined with a comma, like `1s,2s` or `500ms, 0.5m`.
 
-Short options that don't take a value can be combined: `-uv` = `-u -v`, `-vv` = `-v -v` (increase verbosity twice).
-An option that takes a value can only be the last option in a cluster: `-uvd 1s` is the same as `-u -v -d 1s`.
+Short options that don't take a value can be grouped: `-uv` = `-u -v`, `-vv` = `-v -v` (increase verbosity twice).
+An option that takes a value can only be the last option in a group: `-uvd 1s` is the same as `-u -v -d 1s`.
 Using `-h` or `-V` anywhere in the options prints the help message or the version even if the rest of the options is invalid.
 
 If the maximum allowed delay (`-m`/`--max-delay`) is shorter than the constant delay (`-d`/`--delay`), recur will automatically increase the maximum delay to match the constant delay.

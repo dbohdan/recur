@@ -619,7 +619,7 @@ Options:
           Increase verbosity (up to %v times: 1 attempt results, 2 condition details, 3-4 configuration)
 
 Durations use Go syntax: 500ms, 2.5s, 1m, 1h.
-Short options can be combined (-uv = -u -v); an option that takes a value must come last (-uvd 1s).
+Short options can be grouped (-uv = -u -v); an option that takes a value must come last (-uvd 1s).
 Exit codes: the last command's exit code; 124 on timeout, 127 when the command is not found, 255 on internal error.
 Docs: https://github.com/dbohdan/recur
 `,
@@ -681,11 +681,11 @@ const (
 	optionNone optionKind = iota
 	// optionLong is a long option ("--delay").
 	optionLong
-	// optionShort is a short option or a cluster ("-u", "-uv").
+	// optionShort is a short option or a group of them ("-u", "-uv").
 	optionShort
 )
 
-// optionProblem indicates what is wrong with a short option or cluster, if anything.
+// optionProblem indicates what is wrong with a short option or group, if anything.
 type optionProblem int
 
 const (
@@ -700,12 +700,12 @@ const (
 // option is the result of classifying one argument to recur.
 type option struct {
 	kind optionKind
-	// letters are the letters of a short option or cluster.
+	// letters are the letters of a short option or group.
 	letters []rune
 	// takesValue reports whether the next argument is this option's value.
 	takesValue bool
-	// problem and problemLetter describe the first bad letter of a short option or cluster.
-	// A cluster with a problem takes no value.
+	// problem and problemLetter describe the first bad letter of a short option or group.
+	// A group with a problem takes no value.
 	problem       optionProblem
 	problemLetter rune
 }
@@ -723,7 +723,7 @@ func newOption(kind optionKind, letters []rune) option {
 
 // classifyOption inspects arg as one argument to recur (before arguments that are passed through).
 //
-// A short option or cluster is valid when every letter is a known option and only the last letter takes a value.
+// A short option or group is valid when every letter is a known option and only the last letter takes a value.
 // A long option is valid when it is a known option.
 // Anything else is optionNone, which callers treat as "not recur's business" (a value, "--", the command, or a bare "-").
 func classifyOption(arg string) option {
@@ -747,7 +747,7 @@ func classifyOption(arg string) option {
 
 	if len(opt.letters) == 1 {
 		// A single short option, known or not, is handled by the main option loop rather than here.
-		// Only clusters are validated in the preprocessing pass.
+		// Only groups are validated in the preprocessing pass.
 		opt.takesValue, _ = shortOptionTakesValue(opt.letters[0])
 
 		return opt
@@ -777,14 +777,14 @@ func classifyOption(arg string) option {
 	return opt
 }
 
-// expandShortFlags rewrites combined short-option clusters into one argument per option ("-uvd 1s to "-u -v -d 1s").
+// expandOptionGroups rewrites groups of short options into one argument per option ("-uvd 1s" to "-u -v -d 1s").
 //
-// Boolean options can be combined freely.
-// A option that takes value is only allowed as the last option in a cluster and takes the next argument as its value.
+// Boolean options can be grouped freely.
+// An option that takes a value is only allowed as the last option in a group and takes the next argument as its value.
 // Gluing a value to its option ("-a5", "-uvd1s") is rejected because it makes the boundary between the options and value ambiguous.
 //
 // Everything starting with from "--" or the first non-option argument is copied verbatim.
-func expandShortFlags(args []string) ([]string, error) {
+func expandOptionGroups(args []string) ([]string, error) {
 	out := make([]string, 0, len(args))
 
 	for i := 0; i < len(args); i++ {
@@ -802,7 +802,7 @@ func expandShortFlags(args []string) ([]string, error) {
 
 		case optionValueNotLast:
 			return nil, fmt.Errorf(
-				"invalid option: -%c in %s takes a value; make -%[1]c the last in its cluster or split it out", opt.problemLetter, arg,
+				"invalid option: -%c in %s takes a value; make -%[1]c the last in its group or split it out", opt.problemLetter, arg,
 			)
 
 		case optionOK:
@@ -917,8 +917,8 @@ func parseArgs() retryConfig {
 		os.Exit(0)
 	}
 
-	// Expand combined short options ("-uv" to "-u -v").
-	expanded, err := expandShortFlags(os.Args[1:])
+	// Expand groups of short options ("-uv" to "-u -v").
+	expanded, err := expandOptionGroups(os.Args[1:])
 	if err != nil {
 		usageError("%v", err)
 	}

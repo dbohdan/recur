@@ -78,7 +78,7 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-func TestCombinedShortFlags(t *testing.T) {
+func TestGroupedShortFlags(t *testing.T) {
 	t.Run("-uv equals -u -v", func(t *testing.T) {
 		stdout, _, err := runCommand("-uv", "--condition", "attempt == 5", commandHello)
 		if err != nil {
@@ -131,7 +131,7 @@ func TestCombinedShortFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("value option last in cluster", func(t *testing.T) {
+	t.Run("value option last in group", func(t *testing.T) {
 		stdout, _, err := runCommand("-uvd", "1s", "-c", "attempt == 2", commandHello)
 		if err != nil {
 			t.Errorf("Expected no error, got %v", err)
@@ -142,7 +142,7 @@ func TestCombinedShortFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("glued value in cluster", func(t *testing.T) {
+	t.Run("glued value in group", func(t *testing.T) {
 		_, stderr, err := runCommand("-uvd1s", commandHello)
 
 		if matched, _ := regexp.MatchString("invalid option: -d in -uvd1s takes a value", stderr); !matched {
@@ -166,7 +166,7 @@ func TestCombinedShortFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("unknown letter in cluster", func(t *testing.T) {
+	t.Run("unknown letter in group", func(t *testing.T) {
 		_, stderr, err := runCommand("-uX", commandHello)
 
 		if matched, _ := regexp.MatchString("unknown option: -X in -uX", stderr); !matched {
@@ -178,7 +178,7 @@ func TestCombinedShortFlags(t *testing.T) {
 		}
 	})
 
-	t.Run("uppercase letter mistaken for lowercase in cluster", func(t *testing.T) {
+	t.Run("uppercase letter mistaken for lowercase in group", func(t *testing.T) {
 		_, stderr, err := runCommand("-FM", commandHello)
 
 		if matched, _ := regexp.MatchString("unknown option: -M in -FM", stderr); !matched {
@@ -248,11 +248,11 @@ func TestHelpShortCircuits(t *testing.T) {
 		expectHelpOrVersion(t, false, "--help", "--foo", commandExit99)
 	})
 
-	t.Run("after unknown cluster", func(t *testing.T) {
+	t.Run("after unknown group", func(t *testing.T) {
 		expectHelpOrVersion(t, false, "--wrong", "-uXh", commandExit99)
 	})
 
-	t.Run("in cluster with unknown letter", func(t *testing.T) {
+	t.Run("in group with unknown letter", func(t *testing.T) {
 		expectHelpOrVersion(t, false, "-uXh", commandExit99)
 	})
 
@@ -268,7 +268,7 @@ func TestHelpShortCircuits(t *testing.T) {
 		expectHelpOrVersion(t, false, "-c", "False", "-a", "5", "-h", commandExit99)
 	})
 
-	t.Run("before version in cluster", func(t *testing.T) {
+	t.Run("before version in group", func(t *testing.T) {
 		expectHelpOrVersion(t, false, "-hV")
 	})
 }
@@ -297,7 +297,7 @@ func TestHelpDoesNotShortCircuit(t *testing.T) {
 		}
 	})
 
-	t.Run("value of -c at end of cluster", func(t *testing.T) {
+	t.Run("value of -c at end of group", func(t *testing.T) {
 		_, stderr, err := runCommand("-uc", "-h", commandHello)
 		if matched, _ := regexp.MatchString("undefined: h", stderr); !matched {
 			t.Errorf("Expected 'undefined: h' in stderr, got %q", stderr)
@@ -340,7 +340,7 @@ func TestVersionShortCircuits(t *testing.T) {
 		expectHelpOrVersion(t, true, "--wrong", "-V")
 	})
 
-	t.Run("in cluster before help", func(t *testing.T) {
+	t.Run("in group before help", func(t *testing.T) {
 		expectHelpOrVersion(t, true, "-Vh")
 	})
 }
