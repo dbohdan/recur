@@ -1077,6 +1077,11 @@ func parseArgs() retryConfig {
 		usageError("-C/--condition-file and -c/--condition are mutually exclusive%v", "")
 	}
 
+	// Reject empty expressions early, before the command runs.
+	if conditionSet && strings.TrimSpace(config.Condition) == "" {
+		usageError("--condition must not be empty%v", "")
+	}
+
 	if config.Verbose > verboseLevelMax {
 		usageError("up to %d verbose options is allowed", verboseLevelMax)
 	}

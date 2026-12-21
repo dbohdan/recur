@@ -383,6 +383,7 @@ The same variables and built-in functions are available in condition files as in
 
 The `-C`/`--condition-file` and `-c`/`--condition` options are mutually exclusive.
 
+An invalid condition expression (`-c`/`--condition`) is a fatal error; an expression with nothing but whitespace in it is rejected before the command runs at all.
 Unlike an invalid condition expression, an invalid condition file is not a fatal error.
 The condition file is loaded after every attempt and can change (for example, if you edit it).
 Therefore, when a condition file is invalid, recur logs the error and treats the attempt as a failure instead of terminating.

@@ -609,6 +609,60 @@ func TestConditionFalsy(t *testing.T) {
 	}
 }
 
+// TestConditionEmpty checks that an expression with nothing in it is a usage error and reported before the command runs
+// (rather than an evaluation failure after the first attempt has already executed).
+func TestConditionEmpty(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+	}{
+		{"empty", ""},
+		{"spaces", "   "},
+		{"tabs and newlines", "\t\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "ran")
+
+			args := []string{"-c", tc.value, "sh", "-c", "touch " + marker}
+			_, stderr, err := runCommand(args...)
+
+			if matched, _ := regexp.MatchString(`--condition must not be empty`, stderr); !matched {
+				t.Errorf("Expected '--condition must not be empty' in stderr, got %q", stderr)
+			}
+
+			if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+				t.Errorf("Expected exit status 2, got %v", err)
+			}
+
+			if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+				t.Errorf("Command ran despite the empty condition (stat error: %v)", statErr)
+			}
+		})
+	}
+
+	t.Run("end of group", func(t *testing.T) {
+		_, stderr, err := runCommand("-uc", "", commandHello)
+
+		if matched, _ := regexp.MatchString(`--condition must not be empty`, stderr); !matched {
+			t.Errorf("Expected '--condition must not be empty' in stderr, got %q", stderr)
+		}
+
+		if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != exitCodeBadUsage {
+			t.Errorf("Expected exit status 2, got %v", err)
+		}
+	})
+
+	t.Run("empty string literal is a valid condition", func(t *testing.T) {
+		// `""` is an expression that evaluates to an empty string, which is falsy.
+		// Te command runs and the attempts are exhausted.
+		_, stderr, _ := runCommand("-a", "2", "-c", `""`, commandExit99)
+
+		if matched, _ := regexp.MatchString("maximum 2 attempts reached", stderr); !matched {
+			t.Errorf("Expected 'maximum 2 attempts reached' in stderr, got %q", stderr)
+		}
+	})
+}
+
 func TestConditionAttemptForever(t *testing.T) {
 	t.Run("--forever", func(t *testing.T) {
 		stdout, _, _ := runCommand("--condition", "attempt == 5", "--forever", commandHello)
